@@ -9,7 +9,7 @@ import { buzz, hapticsOn } from '../core/haptics';
 import { logosOn } from '../core/logo';
 import { hourlyRate, learnRate, lensOn, setWorkSkip, workHours, workSkip, workSources } from '../core/worklens';
 import { THEMES, themeButtons } from '../core/login';
-import { type Custom, KEY, PHOTO_KEY, SCENES, applyCustom, isHex, lum, readCustom } from '../core/themevars';
+import { applyCustom, currentTheme, type Custom, isHex, KEY, lum, PHOTO_KEY, readCustom, SCENES } from '../core/themevars';
 import { type Account, invalidate, isAsset, isLiab, lists, ordinal } from '../core/lists';
 import { VIEWS, route } from '../core/router';
 import { fxStatus } from '../core/fx';
@@ -85,11 +85,13 @@ VIEWS.settings = async (r, paint) => {
     : syncAt ? 'Last synced ' + fmtDate(isoDate(new Date(syncAt))) + ' at ' + fmtD(new Date(syncAt), { hour: 'numeric', minute: '2-digit' }) + '.' : 'Nothing synced yet.';
   const sync = group('sync', 'Sync', html`
     ${row('Sync between devices', syncStatus, html`<input ${SWITCH} aria-label="Sync this device’s settings"${syncOff ? '' : ' checked'} data-onchange="App.toggleSync(this.checked)">`)}
+    ${row('Load my most-used pages ahead', 'Money remembers which pages you open most, on this server, and fetches them in the background after it opens. Only page names and counts are kept.', html`<input ${SWITCH} aria-label="Load my most-used pages ahead"${LS.get('mostUsed', true) !== false ? ' checked' : ''} data-onchange="App.toggleMostUsed(this.checked)">`)}
+    ${row('Most-used history', 'Forget which pages you use most, on every device', html`<button class="btn small" type="button" data-onclick="App.clearMostUsed()">Clear</button>`)}
     ${syncOff ? '' : row('Update other devices', 'Send this device’s settings and fetch the others’ now', html`<button class="btn small" type="button" data-onclick="App.syncNow()">Sync now</button>`)}`,
     'Your Overview layout, month start, drafts, saved reports, dismissed insights, forecast, loan plan and subscription choices and theme colors are kept in Firefly III, so they follow you to every device.');
 
   const showAll = r.q.rates === 'all', fxs = fxStatus();
-  const rateBody = html`${rates && rates.length ? html`<div class="list">${htmlList(rates.slice(0, showAll ? 500 : 6).map(x => { const a = x.attributes; return html`<div class="row"><span class="name">1 ${a.from_currency_code || a.from} = ${num(a.rate)} ${a.to_currency_code || a.to} <span class="sub-s">${tr('on {date}', { date: fmtDate(a.date) })}</span></span><button class="link" data-onclick="App.deleteRate('${x.id}')">Remove</button></div>`; }))}</div>${rates.length > 6 ? html`<p style="margin:10px 0 0"><a class="link" href="#/settings?s=currencies${showAll ? '' : '&rates=all'}">${showAll ? 'Show fewer' : 'Show all ' + rates.length + ' rates'}</a></p>` : ''}` : html`<p class="sub-s" style="margin:0">Used to convert foreign amounts in reports. No rates yet.</p>`}<form style="margin-top:14px" data-onsubmit="event.preventDefault();App.addRate(this)"><div class="grid2"><label>From<select name="f">${htmlList(enabled.map(c => opt(c.code, c.code, S.currency)))}</select></label><label>To<select name="t">${htmlList(enabled.map(c => opt(c.code, c.code, (enabled.find(x => x.code !== S.currency) || {}).code)))}</select></label><label>Rate<input type="number" step="any" min="0" name="r" required></label><label>Date<input type="date" name="d" value="${todayIso()}" required></label></div><button class="btn small">Add rate</button></form>`;
+  const rateBody = html`${rates && rates.length ? html`<div class="list">${htmlList(rates.slice(0, showAll ? 500 : 6).map(x => { const a = x.attributes; return html`<div class="row"><span class="name">1 ${a.from_currency_code || a.from} = ${num(a.rate)} ${a.to_currency_code || a.to} <span class="sub-s">${tr('on {date}', { date: fmtDate(a.date) })}</span></span><button class="link" data-onclick="App.deleteRate('${x.id}')">Remove</button></div>`; }))}</div>${rates.length > 6 ? html`<p style="margin:12px 0 0"><a class="link" href="#/settings?s=currencies${showAll ? '' : '&rates=all'}">${showAll ? 'Show fewer' : 'Show all ' + rates.length + ' rates'}</a></p>` : ''}` : html`<p class="sub-s" style="margin:0">Used to convert foreign amounts in reports. No rates yet.</p>`}<form style="margin-top:16px" data-onsubmit="event.preventDefault();App.addRate(this)"><div class="grid2"><label>From<select name="f">${htmlList(enabled.map(c => opt(c.code, c.code, S.currency)))}</select></label><label>To<select name="t">${htmlList(enabled.map(c => opt(c.code, c.code, (enabled.find(x => x.code !== S.currency) || {}).code)))}</select></label><label>Rate<input type="number" step="any" min="0" name="r" required></label><label>Date<input type="date" name="d" value="${todayIso()}" required></label></div><button class="btn small">Add rate</button></form>`;
   const cur = group('currencies', 'Currencies', html`
     ${htmlList(enabled.map(c => row(html`${c.code} · ${c.name}${c.code === S.currency ? html` <span class="chip good">Main</span>` : ''}`, '',
       c.code !== S.currency ? html`<button class="link" data-onclick="App.currency('${c.code}','primary')">Make main</button><button class="link" data-onclick="App.currency('${c.code}','disable')">Disable</button>` : '')))}
@@ -102,7 +104,7 @@ VIEWS.settings = async (r, paint) => {
   const yr = new Date().getFullYear();
   const exp = html`<div class="grid2"><label>From (transactions only)<input type="date" id="ex-start" value="${yr - 1}-01-01"></label><label>To<input type="date" id="ex-end" value="${todayIso()}"></label></div><div style="display:flex;flex-wrap:wrap;gap:8px">${htmlList(EXPORTS.map(([k, l]) => html`<button class="btn small" data-onclick="App.exportData('${k}', this)">${l}</button>`))}</div>`;
   const hookBody = hooks === null ? '' : html`<p class="sub-s" style="margin:0 0 12px">Firefly calls these web addresses when transactions change, for automations like Home Assistant or n8n.</p>${hooks.length ? html`<div class="list">${htmlList(hooks.map(x => { const a = x.attributes, tr = a.trigger || (a.triggers || [])[0];
-      return html`<div class="row"><span class="name"><label class="check" style="margin:0;display:inline-flex"><input type="checkbox"${a.active ? ' checked' : ''} data-onchange="App.toggleHook('${x.id}',this.checked)"> ${a.title}</label><br><span class="sub-s">${(TRIG.find(t => t[0] === tr) || [0, tr])[1]} → ${a.url}</span></span><button class="link" data-onclick="App.deleteHook('${x.id}')">Delete</button></div>`; }))}</div>` : ''}<form data-onsubmit="event.preventDefault();App.addHook(this)" style="margin-top:14px"><div class="grid2"><label>Name<input type="text" name="t" required></label><label>When<select name="w">${htmlList(TRIG.map(([v, l]) => opt(v, l, '')))}</select></label></div><label>URL<input type="text" name="u" placeholder="https://…" required></label><div class="grid2"><label>Send<select name="r">${opt('TRANSACTIONS', 'The transaction', '')}${opt('ACCOUNTS', 'The accounts involved', '')}${opt('NONE', 'Nothing (just ping)', '')}</select></label><span></span></div><button class="btn small">Add webhook</button></form>`;
+      return html`<div class="row"><span class="name"><label class="check" style="margin:0;display:inline-flex"><input type="checkbox"${a.active ? ' checked' : ''} data-onchange="App.toggleHook('${x.id}',this.checked)"> ${a.title}</label><br><span class="sub-s">${(TRIG.find(t => t[0] === tr) || [0, tr])[1]} → ${a.url}</span></span><button class="link" data-onclick="App.deleteHook('${x.id}')">Delete</button></div>`; }))}</div>` : ''}<form data-onsubmit="event.preventDefault();App.addHook(this)" style="margin-top:16px"><div class="grid2"><label>Name<input type="text" name="t" required></label><label>When<select name="w">${htmlList(TRIG.map(([v, l]) => opt(v, l, '')))}</select></label></div><label>URL<input type="text" name="u" placeholder="https://…" required></label><div class="grid2"><label>Send<select name="r">${opt('TRANSACTIONS', 'The transaction', '')}${opt('ACCOUNTS', 'The accounts involved', '')}${opt('NONE', 'Nothing (just ping)', '')}</select></label><span></span></div><button class="btn small">Add webhook</button></form>`;
   const data = group('data', 'Data', html`
     ${more('export', 'Export to CSV', '', html`<p class="sub-s" style="margin:0 0 12px">Files you can open in Excel or Numbers.</p>${exp}`)}
     ${hooks === null ? '' : more('hooks', 'Webhooks', hooks.length ? hooks.filter(x => x.attributes.active).length + ' on' : '', hookBody)}
@@ -125,8 +127,9 @@ VIEWS.settings = async (r, paint) => {
   const nav = htmlList(cats.map(([id, t]) => html`<a href="#/settings?s=${id}" class="${at && at[0] === id ? 'on' : ''}"${at && at[0] === id ? raw(' aria-current="page"') : ''}>${t}</a>`));
   const menu = html`<div class="panel set-panel set-menu">${htmlList(cats.map(([id, t, hint]) => html`<a class="set-row" href="#/settings?s=${id}"><span class="set-label"><span>${t}</span><span class="sub-s">${hint}</span></span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>`))}</div>`;
   const back = html`<a class="set-back" href="#/settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>Settings</a>`;
-  const title = at && !wide ? html`${back}${head(at[1], '', '')}` : head('Settings', '', '');
-  paint(html`<div class="set-layout"><div class="set-side">${title}<nav class="set-nav" id="setNav" aria-label="Settings categories">${nav}</nav></div><div class="settings">${at ? groups[at[0]] : menu}</div></div>`);
+  // The title is the page's top-level head like every other page; the back link (phones) and the category list sit under it
+  const title = at && !wide ? html`${head(at[1], String(at[2] || ''), '')}${back}` : head('Settings', 'Preferences, data and your Firefly link', '');
+  paint(html`${title}<div class="set-layout"><div class="set-side"><nav class="set-nav" id="setNav" aria-label="Settings categories">${nav}</nav></div><div class="settings">${at ? groups[at[0]] : menu}</div></div>`);
 };
 /* ---------- The categories, with what's in each (the phone's list shows it under the name) ---------- */
 const SET_WIDE = 1100;          // the width at which the category list sits beside the settings (money.css matches it)
@@ -134,8 +137,7 @@ export const SET_SECTIONS: [string, string, string][] = [['months', 'Months & bu
   ['sync', 'Sync', 'Settings on all your devices'], ['applepay', 'Apple Pay', 'Add expenses as you pay'], ['currencies', 'Currencies', 'Main currency, exchange rates'],
   ['data', 'Data', 'Export, webhooks, clean up'], ['about', 'About', 'Versions and what’s new']];
 /* ---------- Customize colors: your own background, accent and (for the glass themes) light, tint and blur ---------- */
-const curTheme = () => document.documentElement.getAttribute('data-theme') || 'auto';
-const themeName = () => { const t = THEMES.find(x => x[0] === curTheme()); return t ? t[1] : ''; };
+const themeName = () => { const t = THEMES.find(x => x[0] === currentTheme()); return t ? t[1] : ''; };
 // The colour the theme shows right now (yours, or its own), as #rrggbb for a colour well
 function shown(v: string) {
   const x = getComputedStyle(document.documentElement).getPropertyValue(v).trim();
@@ -180,7 +182,7 @@ function skySearch(q: string) {
   skyTimer = window.setTimeout(async () => {
     skyRes(skyMsg('Searching…'));
     try {
-      const r = await fetch('/geo?q=' + encodeURIComponent(q) + '&l=' + (LS.get('lang', '') === 'es' ? 'es' : 'en'), { credentials: 'same-origin' });
+      const r = await fetch('/geo?q=' + encodeURIComponent(q) + '&l=' + (['es', 'de', 'zh-CN', 'zh-TW'].find(l => l === LS.get('lang', '')) || 'en'), { credentials: 'same-origin' });
       const j = r.ok ? await r.json() as { results?: { name: string, admin1?: string, country?: string, latitude: number, longitude: number }[] } : null;
       if (seq !== skySeq) return;
       if (!j) { skyFound = []; skyRes(skyMsg('Place search isn’t available right now.')); return; }
@@ -207,7 +209,7 @@ function skyWeather(v: string) {
   LS.set('skyWx', v); skyChanged();
 }
 function customizer() {
-  const t = curTheme();
+  const t = currentTheme();
   if (t === 'auto') return html`<p class="sub-s" style="margin:4px 0 0">Calm switches between light and dark with your system, so it can’t take your own colors. Pick Calm light, Calm dark or another theme to customize it.</p>`;
   const c: Custom = readCustom()[t] || {}, num = (v: string) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(v)) || 0;
   const frost = num('--glass-tint'), blur = num('--glass-blur');
@@ -231,7 +233,7 @@ function drawThemeCustom() {
   document.querySelectorAll('.tc-name').forEach(e => { e.textContent = themeName(); });
 }
 function saveCustom(k: keyof Custom, v: string | number | boolean) {
-  const t = curTheme(), all = readCustom(), had = !!all[t];
+  const t = currentTheme(), all = readCustom(), had = !!all[t];
   all[t] = { ...all[t], [k]: v };
   LS.set(KEY, all); applyCustom(t);
   if (!had) drawThemeCustom();        // shows the Reset button (the colour well being dragged stays: same value)
@@ -248,7 +250,7 @@ function themeRange(k: 'frost' | 'blur', input: HTMLInputElement) {
 // A scene brings its own colors, so picking one drops colors you'd set for the last
 function themeScene(k: string) {
   if (k !== 'photo' && !SCENES.some(x => x[0] === k)) return;
-  const t = curTheme(), all = readCustom(), c = { ...all[t], scene: k };
+  const t = currentTheme(), all = readCustom(), c = { ...all[t], scene: k };
   delete c.bg; delete c.glow1; delete c.glow2; delete c.glow3; delete c.accent;
   all[t] = c; LS.set(KEY, all); applyCustom(t); drawThemeCustom(); buzz(8);
 }
@@ -271,7 +273,7 @@ function themePhoto(input: HTMLInputElement) {
 }
 function resetThemeCustom() {
   const all = readCustom();
-  delete all[curTheme()];
+  delete all[currentTheme()];
   LS.set(KEY, all); applyCustom(); drawThemeCustom();
 }
 // The build stamped into the Docker image by GitHub, e.g. "c78fd51 · 2026-09-30". Empty for a local build or plain files.
@@ -357,23 +359,24 @@ async function ingestKey(): Promise<string | null> {
 }
 // Which account each Wallet card goes to, when its name doesn't say (app/ingest.js reads the same preference).
 // unmatched: cards the server couldn't place, so you can pick their account here.
-type Cards = { exists: boolean, cards: Record<string, string>, unmatched: string[], applePayTag: boolean };
+type Cards = { exists: boolean, cards: Record<string, string>, unmatched: string[], applePayTag: boolean, failed?: boolean };
 const CARD_PREF = 'money_cards';
 let cardState: Cards = { exists: false, cards: {}, unmatched: [], applePayTag: true }, cardNames: string[] = [];
 // Kept until the next refresh (S.freshAfter), so redrawing Settings doesn't ask Firefly again; saving updates it.
 let cardsMemo: { t: number, v: Cards } | null = null;
 async function loadCards(): Promise<Cards> {
   if (cardsMemo && cardsMemo.t >= S.freshAfter) return cardsMemo.v;
-  const v = await fetchCards(); cardsMemo = { t: Date.now(), v }; return v;
+  const v = await fetchCards(); if (!v.failed) cardsMemo = { t: Date.now(), v }; return v;
 }
 async function fetchCards(): Promise<Cards> {
   try {
     const r = await api('/preferences/' + CARD_PREF, { fresh: true }), d = r && r.data && r.data.attributes ? r.data.attributes.data : null;
     const v = typeof d === 'string' ? JSON.parse(d) : d;
     return { exists: true, cards: (v && v.cards) || {}, unmatched: (v && v.unmatched) || [], applePayTag: !v || v.applePayTag !== false };
-  } catch (e) { return { exists: false, cards: {}, unmatched: [], applePayTag: true }; }
+  } catch (e) { return { exists: false, cards: {}, unmatched: [], applePayTag: true, failed: (e as ApiError).status !== 404 }; }   // only a 404 means none saved yet
 }
 async function saveCards() {
+  if (cardState.failed) return void toast('Couldn’t load your saved cards, so nothing was changed. Reload Settings and try again.');
   const data = JSON.stringify({ cards: cardState.cards, unmatched: cardState.unmatched, applePayTag: cardState.applePayTag });
   await withAuth(async () => {
     if (cardState.exists) await api('/preferences/' + CARD_PREF, { method: 'PUT', body: { data }, keepCache: true });
@@ -411,7 +414,7 @@ function cardsHtml(cards: Cards | null, accounts: Account[]) {
   cardNames = Object.keys(cards.cards).concat(cards.unmatched.filter(u => !Object.keys(cards.cards).some(k => sameCard(k, u))));
   const options = (sel: string, none: string) => html`${opt('', none, sel)}${htmlList(accounts.map(a => opt(a.id, a.name, sel)))}`;
   const needs = cardNames.filter(n => !cards.cards[n]).length;
-  return more('cards', 'Cards', needs ? html`<span class="chip warn">${needs} need${needs === 1 ? 's' : ''} an account</span>` : cardNames.length || '', html`<p class="sub-s" style="margin:0 0 8px">Money finds the account by the card’s name in Wallet. When the names differ, pick the account here. Cards Money couldn’t place show up here after their first payment.</p>${cardNames.length ? html`<div class="list">${htmlList(cardNames.map((n, i) => { const id = cards.cards[n] || ''; return html`<div class="row" style="flex-wrap:wrap;gap:8px"><span class="name" style="min-width:0">${n}${id ? '' : html` <span class="chip warn">Needs an account</span>`}</span><span style="display:flex;gap:8px;align-items:center;min-width:0;flex:1 1 200px"><select aria-label="Account for this card" data-onchange="App.setCardAccount(${i}, this.value)" style="flex:1;min-width:0">${options(id, 'Pick an account')}</select><button class="link" type="button" data-onclick="App.removeCard(${i})">Remove</button></span></div>`; }))}</div>` : ''}<form style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap" data-onsubmit="event.preventDefault();App.addCard(this)"><input name="n" type="text" placeholder="Card name in Wallet" aria-label="Card name in Wallet" style="flex:1;min-width:140px"><select name="a" aria-label="Account" style="flex:1;min-width:140px">${options('', 'Pick an account')}</select><button class="btn small">Add</button></form>`, needs > 0);
+  return more('cards', 'Cards', needs ? html`<span class="chip warn">${needs} need${needs === 1 ? 's' : ''} an account</span>` : cardNames.length || '', html`<p class="sub-s" style="margin:0 0 8px">Money finds the account by the card’s name in Wallet. When the names differ, pick the account here. Cards Money couldn’t place show up here after their first payment.</p>${cardNames.length ? html`<div class="list">${htmlList(cardNames.map((n, i) => { const id = cards.cards[n] || ''; return html`<div class="row" style="flex-wrap:wrap;gap:8px"><span class="name" style="min-width:0">${n}${id ? '' : html` <span class="chip warn">Needs an account</span>`}</span><span style="display:flex;gap:8px;align-items:center;min-width:0;flex:1 1 200px"><select aria-label="Account for this card" data-onchange="App.setCardAccount(${i}, this.value)" style="flex:1;min-width:0">${options(id, 'Pick an account')}</select><button class="link" type="button" data-onclick="App.removeCard(${i})">Remove</button></span></div>`; }))}</div>` : ''}<form style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap" data-onsubmit="event.preventDefault();App.addCard(this)"><input name="n" type="text" placeholder="Card name in Wallet" aria-label="Card name in Wallet" style="flex:1;min-width:140px"><select name="a" aria-label="Account" style="flex:1;min-width:140px">${options('', 'Pick an account')}</select><button class="btn small">Add</button></form>`, needs > 0);
 }
 function applePayHtml(key: string | null, cards: Cards | null, accounts: Account[]) {
   if (!key) return '';
@@ -472,7 +475,7 @@ const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 
 const localeSample = () => money(1234.56) + ' · ' + fmtDate(todayIso()) + ' · weeks start on ' + DAYS[weekStart()];
 function setLocale(v: string) { LS.set('locale', v); PAGES.clear(); S.pageKey = ''; toast('Amounts and dates now look like ' + money(1234.56) + ' and ' + fmtDate(todayIso())); route({ quiet: true }); }
 // The language is read once at start, so the page reloads to apply it (core/spanish.ts)
-function setLang(v: string) { LS.set('lang', v === 'es' ? 'es' : 'en'); location.reload(); }
+function setLang(v: string) { LS.set('lang', LANGS.some(([code]) => code === v) ? v : 'en'); location.reload(); }
 function setWorkHours(v: string) { LS.set('workHours', Math.min(168, Math.max(1, num(v))) || 40); PAGES.clear(); route({ quiet: true }); }
 function toggleWorkSource(i: number, on: boolean) { const n = workSources()[i]; if (n == null) return; const k = workSkip().filter(x => x !== n); setWorkSkip(on ? k : [...k, n]); PAGES.clear(); route({ quiet: true }); }
 function setWorkRate(v: string) { LS.set('workRate', Math.max(0, Math.round(num(v) * 100) / 100)); PAGES.clear(); route({ quiet: true }); }

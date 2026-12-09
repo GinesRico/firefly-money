@@ -1,6 +1,6 @@
 import { html } from '../core/html';
 import { api, getAll, PAGES } from '../core/api';
-import { App, el, fmtD, money0, monthOf, monthRange, S, todayIso } from '../core/base';
+import { App, el, fmtD, money0, monthOf, monthRange, parseIso, S, todayIso } from '../core/base';
 import { toast } from '../core/dom';
 import { buzz } from '../core/haptics';
 import { type Account, isAsset, isLiab, lists, normAccount } from '../core/lists';
@@ -44,7 +44,7 @@ async function netWorthHistory(): Promise<NetWorthPoint[]> {
 export async function netWorthOn(days: string[]): Promise<NetWorthPoint[]> {
   const L = await lists(), t = todayIso();
   const own = L.accounts.filter(a => a.active && a.netWorth && (isAsset(a) || isLiab(a))), ids = new Set(own.map(a => a.id));
-  // A liability's debt is Firefly's current_debt, which isn't reported for past days; the dated balance is, so past
+  // A liability's debt is Firefly's debt_amount (see amountOwed), which isn't reported for past days; the dated balance is, so past
   // debts are the dated balance shifted by however much the two differ today.
   const shift = Object.fromEntries(own.filter(isLiab).map(a => [a.id, a.debt - Math.abs(a.balance)]));
   const total = (accts: Account[]) => {
@@ -115,7 +115,7 @@ function show(box: HTMLElement, i: number) {
 function settle(box: HTMLElement) {
   const card = box.closest<HTMLElement>('.nw'), p = SCRUB[cur]; if (!card) return;
   if (!p || cur === SCRUB.length - 1) return reset(card);
-  const [y, m] = monthOf(new Date(p.date + 'T12:00:00')), sub = part(card, 'sub');
+  const [y, m] = monthOf(parseIso(p.date)), sub = part(card, 'sub');
   if (sub) sub.insertAdjacentHTML('beforeend', String(html` <button type="button" class="link nw-open" data-onclick="App.nwOpen(${y},${m})">See ${monthRange(y, m).short} →</button>`));
   // Hold that month while a mouse heads for the link, rather than scrubbing on the way there
   held = true;

@@ -12,9 +12,16 @@ export type Account = {
   // unconv: there's no rate (or converting is off), so the three are 0 and totals leave the account out.
   nat?: { balance: number, debt: number, opening: number, plan: Plan | null }, unconv?: boolean,      // plan: the planned payment as written in the notes (plan above is converted, for the planner and forecast)
 };
+// What a liability owes, as Firefly reports it: debt_amount (what Firefly III returns), else current_debt, else
+// current_balance (which for a loan can be stale or unrelated to the debt). Always positive; direction and sign are
+// ignored on purpose. Never filled from a cache.
+export function amountOwed(t: Record<string, unknown>): unknown {
+  for (const k of ['debt_amount', 'current_debt']) if (t[k] != null && t[k] !== '') return t[k];
+  return t.current_balance;
+}
 export function normAccount(a: ApiData): Account {
   const t = a.attributes || {}, code = String(t.currency_code || '');
-  const debtRaw = t.current_debt != null ? t.current_debt : t.current_balance;
+  const debtRaw = amountOwed(t);
   const plan = parsePlan(t.notes), nat = { balance: num(t.current_balance), debt: Math.abs(num(debtRaw)), opening: num(t.opening_balance), plan };
   const foreign = isForeign(code), bal = foreign ? convertToPrimary(t.current_balance, code) : nat.balance;
   const unconv = foreign && bal == null;
@@ -70,6 +77,7 @@ export async function lists(force?: boolean): Promise<Lists> {
   fxSetup(S.currency, Object.fromEntries(currencies.filter(c => c.attributes.decimal_places != null).map(c => [String(c.attributes.code).toUpperCase(), +c.attributes.decimal_places])));
   await fxEnsure(mine.map(a => String(a.attributes.currency_code || '')));
   const acc = accounts.map(normAccount);
+  const enabledCurrencies = cur.filter(c => c.enabled);
   const L: Lists = {
     accounts: acc,
     byId: Object.fromEntries(acc.map(a => [a.id, a])),
@@ -81,9 +89,8 @@ export async function lists(force?: boolean): Promise<Lists> {
     bills: bills.map(b => ({ id: String(b.id), name: b.attributes.name, active: b.attributes.active !== false })),
     tags: tags.map(t => ({ id: String(t.id), name: t.attributes.tag })).sort((a, b) => a.name.localeCompare(b.name)),
     currencies: cur,
-    foreign: cur.filter(c => c.enabled && c.code !== S.currency),
+    foreign: enabledCurrencies.some(c => c.code !== S.currency) ? enabledCurrencies : [],
   };
-  L.foreign = L.currencies.filter(c => c.enabled && c.code !== S.currency);
   HIDE.inactive = new Set(acc.filter(a => !a.active).map(a => a.id)); HIDE.active = acc.filter(a => (isAsset(a) || isLiab(a)) && a.active).map(a => a.id);
   S.lists = L; S.listsAt = Date.now();
   return L;

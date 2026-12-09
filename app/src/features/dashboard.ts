@@ -100,7 +100,6 @@ function dashCount(L: DashLayout) {
   return gridMode(L) ? [6, 4, 3, 2, 1].find(c => c <= n)! : n;     // the freeform grid is 24 wide, so 5 columns become 4
 }
 // How many columns the Overview has right now (the insight strip shows one card per column, at least 4)
-export const dashColumns = () => dashCount(dashLayout());
 // The arrangement for n columns: a list of blocks, each a wide card's key or a band of n columns of keys.
 // Cards that are gone are dropped; new ones (and ones that changed between wide and narrow) are dealt in at the end.
 function dashPlace(L: DashLayout, keys: string[], n: number, wide: string[], est: (k: string) => number) {
@@ -354,7 +353,7 @@ function dashCancel() { if (dashBefore !== null) LS.set('dash', JSON.parse(dashB
 function dashReset() { LS.set('dash', {}); dashRedraw(); }
 // A window resize that changes how many columns fit redraws the overview with that count's arrangement
 addEventListener('resize', (() => { let t = 0; return () => { clearTimeout(t); t = setTimeout(() => {
-  const d = el('dash'); if (d && !d.classList.contains('moving') && (Number(d.dataset.n) !== dashCount(dashLayout()) || (d.dataset.mode === 'grid') !== gridMode(dashLayout()) || Number(d.dataset.units) !== bentoUnits())) { S.pageKey = ''; PAGES.clear(); route({ quiet: true }); }
+  const d = el('dash'); if (d && !d.classList.contains('moving') && (Number(d.dataset.n) !== dashCount(dashLayout()) || (d.dataset.mode === 'grid') !== gridMode(dashLayout()) || Number(d.dataset.units) !== bentoUnits())) { PAGES.clear(); route({ quiet: true, relayout: true }); }     // (the page key stays, so the redraw patches the tiles in place: no new chart nodes, no entrance replay)
 }, 200); }; })());
 // Moving cards in Customize: pointer events, so it works the same with a mouse, a pen or a finger. A mouse can pick a
 // card up anywhere on it; touch uses the ⠿ handle so the page still scrolls. The card follows the pointer as a floating

@@ -4,6 +4,7 @@ import { isoDate, locale } from '../core/base';
 
 const WDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
 const MONS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
 // The date the words at ws[i] spell, and how many words that took
 export function nlDate(ws: string[], i: number): [string, number] | null {
   const w = ws[i].toLowerCase().replace(/[,.]$/, ''), t = new Date(); t.setHours(12, 0, 0, 0);
@@ -27,7 +28,7 @@ export function nlDate(ws: string[], i: number): [string, number] | null {
     if (!hasYear && d > t) d.setFullYear(y - 1);
     return [iso(d), 1];
   }
-  const mi = MONS.findIndex(x => w.startsWith(x) && w.length <= 9);
+  const mi = MONS.findIndex((x, k) => w === x || w === MONTHS[k] || (k === 8 && w === 'sept'));   // real month spellings only, so "Market 20" stays a merchant
   if (mi >= 0 && /^\d{1,2}(st|nd|rd|th)?,?$/i.test(ws[i + 1] || '')) { const d = new Date(t.getFullYear(), mi, parseInt(ws[i + 1], 10), 12); if (d > t) d.setFullYear(d.getFullYear() - 1); return [iso(d), 2]; }
   return null;
 }

@@ -11,6 +11,7 @@ import { type BillCount, type Grade, type GradeKey, type Score, type ScoreIn, ty
 import { scoreForShare } from '../features/scoreshare';
 import '../features/scoreshare';
 import type { Acct } from '../features/moneyhealth';
+import { panelHead } from '../core/ui';
 
 /* ================= Money scorecard =================
    Six plain-word ratings, a money personality and a picture to share, worked out on this device from the last 12 months
@@ -32,7 +33,9 @@ export async function loadScore(): Promise<Score | null> {
     const [bc, bp, assetsThen, liabThen] = await Promise.all([countBills(curR), countBills(prevR),
       optional(getAll('/accounts', { type: 'asset', date: prevR.end })), optional(getAll('/accounts', { type: 'liabilities', date: prevR.end }))]);
     const cash = (xs: ReturnType<typeof normAccount>[]): Acct[] => xs.filter(a => a.active && a.netWorth && isAsset(a) && !isCard(a));
-    const owed = (xs: ReturnType<typeof normAccount>[]) => xs.filter(a => a.active && a.netWorth && isLiab(a)).reduce((s, a) => s + Math.abs(a.balance), 0);
+    // Now: the debt Firefly reports. Six months ago: the dated balance, shifted by how far today's debt and balance differ (as the net worth tile does)
+    const shift = Object.fromEntries(L.accounts.filter(isLiab).map(a => [a.id, a.debt - Math.abs(a.balance)]));
+    const owed = (xs: ReturnType<typeof normAccount>[], then = false) => xs.filter(a => a.active && a.netWorth && isLiab(a)).reduce((s, a) => s + (then ? Math.abs(a.balance) + (shift[a.id] || 0) : a.debt), 0);
     const splits = (gs: typeof wd, type: string) => gs.map(normGroup).flatMap(g => g.splits.filter(x => x.type === type));
     const out = splits(wd, 'withdrawal'), inc = splits(dp, 'deposit');
     const tx = (x: (typeof out)[number]): Tx => ({ date: String(x.date).slice(0, 10), amount: x.amount, category: x.category || '', desc: x.description || '', payee: x.destination_name || '' });
@@ -41,7 +44,7 @@ export async function loadScore(): Promise<Score | null> {
       charges: out.map(x => ({ date: String(x.date).slice(0, 10), amount: x.amount, payeeId: x.destination_id, payee: x.destination_name || '', billId: x.bill_id || undefined })),
       bills: bc && bp ? { cur: bc, prev: bp } : null,
       cash: { now: cash(L.accounts), ago: assetsThen ? cash(assetsThen.map(normAccount)) : null },
-      debt: { now: owed(L.accounts), ago: liabThen ? owed(liabThen.map(normAccount)) : null },
+      debt: { now: owed(L.accounts), ago: liabThen ? owed(liabThen.map(normAccount), true) : null },
     };
     return scorecard(inp);
   } catch (e) { return null; }
@@ -71,8 +74,8 @@ export function scoreTile(key: GradeKey, s: Score | null | undefined): Html {
 
 // The personality card: who you are with money, a way to share it and a way in to the whole page
 export function scorecardTile(s: Score | null | undefined): Html {
-  if (!s) return html`<section class="panel quiet"><h2>Money personality</h2><p class="lead">Firefly isn’t answering, so nothing is shown.</p></section>`;
-  if (s.fresh) return html`<section class="panel scorecard" id="scorecard"><h2>Money personality</h2><p class="lead">Needs about 3 months of history</p><p class="sub-s sc-note">Your personality appears here once there is a little more to look at.</p></section>`;
+  if (!s) return html`<section class="panel quiet">${panelHead('Money personality', 'Firefly isn’t answering, so nothing is shown.')}</section>`;
+  if (s.fresh) return html`<section class="panel scorecard" id="scorecard">${panelHead('Money personality', 'Needs about 3 months of history')}<p class="sub-s sc-note">Your personality appears here once there is a little more to look at.</p></section>`;
   scoreForShare(s);
   return html`<section class="panel scorecard" id="scorecard"><div class="panel-head"><div><h2>Money personality</h2><p class="lead">${s.person.label}</p></div></div>
 <p class="sc-why">${s.person.line}</p><div class="sc-acts"><button type="button" class="btn small primary" data-onclick="App.scorePreview()">Share</button><a class="sc-more" href="#/scorecard">See the details</a></div></section>`;
@@ -89,7 +92,7 @@ export function scorecardPage(s: Score): Html {
   if (s.fresh) return html`${person}<section class="panel"><div class="center-empty">Your ratings appear after about 3 months of history. Until then, categorize what you buy and let it build.</div></section>`;
   return html`<section class="panel sc-tops"><dl class="bi-stats">${topLine('Biggest improvement', s.improved, 'Nothing has moved up yet')}${topLine('Best habit', s.best, 'Still building')}</dl></section>
 ${person}
-<section class="panel"><h2>Your ratings</h2><p class="lead">The last 6 months, with the change against the 6 before</p>
+<section class="panel">${panelHead('Your ratings', 'The last 6 months, with the change against the 6 before')}
 <ul class="sc-list">${htmlList(s.grades.map(g => html`<li><div class="sc-row"><span class="sc-name">${g.name}</span>${pill(g)}</div>
 <p class="sc-why">${g.reason} ${trendMark(g)}</p>${g.detail ? html`<p class="sub-s sc-detail">${g.detail}</p>` : ''}<a class="sc-go" href="${g.href}">${g.action}<span aria-hidden="true"> →</span></a></li>`))}</ul></section>
 <p class="sub-s sc-note">Worked out on this device from your last 12 months. Nothing is stored or sent, and the picture you can share leaves out every amount and name.</p>`;

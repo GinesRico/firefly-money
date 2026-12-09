@@ -1,6 +1,6 @@
 import { type Html, html, htmlList } from '../core/html';
 import { getAll } from '../core/api';
-import { App, absDiff, arr, fmtDate, fmtDay, money, money0, monthRange, nowMonth, sumDiff, todayIso, type ApiData } from '../core/base';
+import { absDiff, type ApiData, App, arr, fmtDate, fmtDay, money, money0, monthRange, nowMonth, parseIso, sumDiff, todayIso, weekdayOf } from '../core/base';
 import { head, icon } from '../core/dom';
 import { normGroup } from '../core/feed';
 import { addDays, daysBetween } from '../core/helpers';
@@ -36,8 +36,8 @@ export function questionRange(q: string, today: string): Range {
   if (/\bthis year\b|\bso far this year\b|\bytd\b|\beste ano\b|\blo que va de ano\b/.test(s)) return { start: ty + '-01-01', end: today, label: t('this year') };
   if (/\blast year\b|\b(?:el )?ano pasado\b/.test(s)) return { start: (ty - 1) + '-01-01', end: (ty - 1) + '-12-31', label: t('last year') };
   if (/\btoday\b|\bhoy\b/.test(s)) return { start: today, end: today, label: t('today') };
-  if (/\bthis week\b|\besta semana\b/.test(s)) { const d = new Date(today + 'T12:00:00'), back = (d.getDay() + 6) % 7; return { start: addDays(today, -back), end: today, label: t('this week') }; }
-  if (/\blast week\b|\bsemana pasada\b/.test(s)) { const d = new Date(today + 'T12:00:00'), back = (d.getDay() + 6) % 7 + 7; return { start: addDays(today, -back), end: addDays(today, -back + 6), label: t('last week') }; }
+  if (/\bthis week\b|\besta semana\b/.test(s)) { const d = parseIso(today), back = weekdayOf(d); return { start: addDays(today, -back), end: today, label: t('this week') }; }
+  if (/\blast week\b|\bsemana pasada\b/.test(s)) { const d = parseIso(today), back = weekdayOf(d) + 7; return { start: addDays(today, -back), end: addDays(today, -back + 6), label: t('last week') }; }
   if ((x = /\b(?:last|past) (\d{1,3}) days\b|\b(?:ultimos?|ultimas?) (\d{1,3}) dias\b/.exec(s))) { const count = x[1] || x[2]; return { start: addDays(today, -(+count - 1)), end: today, label: t('the last {count} days', { count }) }; }
   if ((x = /\b(?:last|past) (\d{1,2}) months\b|\b(?:ultimos?|ultimas?) (\d{1,2}) meses\b/.exec(s))) { const count = x[1] || x[2], a = monthRange(y, m - +count + 1); return { start: a.start, end: today, label: t('the last {count} months', { count }) }; }
   const monthText = s.replace(/\bmay i\b/, '');
@@ -123,8 +123,7 @@ async function answer(q: Question, L: Lists): Promise<Answer> {
       more: { label: 'Search transactions for “' + what + '”', href: '#/transactions?search=' + encodeURIComponent(what) } };
   }
   if (q.intent === 'spent' || q.intent === 'income') {
-    const kind = q.intent === 'income' ? 'income' : 'expense', res = await insight('/insight/' + kind + '/total', p), v = sumDiff(res);
-    const top = await insight(kind === 'income' ? '/insight/income/revenue' : '/insight/expense/category', p).catch(() => []);
+    const kind = q.intent === 'income' ? 'income' : 'expense', [res, top] = await Promise.all([insight('/insight/' + kind + '/total', p), insight(kind === 'income' ? '/insight/income/revenue' : '/insight/expense/category', p).catch(() => [])]), v = sumDiff(res);
     return { title: html`You ${kind === 'income' ? 'earned' : 'spent'} <strong>${money(v)}</strong> ${r.label}.`,
       lines: arr(top).sort((a, b) => absDiff(b) - absDiff(a)).slice(0, 5).map(x => row(x.name, money0(absDiff(x)), kind === 'income' ? '#/account/' + x.id : '#/transactions?category=' + x.id)),
       how: 'All ' + (kind === 'income' ? 'deposits' : 'withdrawals') + ' from ' + fmtDate(r.start) + ' to ' + fmtDate(r.end) + '; transfers between your own accounts don’t count. Biggest ' + (kind === 'income' ? 'sources' : 'categories') + ' below.',
@@ -192,10 +191,10 @@ VIEWS.ask = async (r, paint) => {
     const q = parseQuestion(text, L, todayIso());
     try {
       const a = await answer(q, L);
-      out = html`<section class="panel ask-answer"><div class="eyebrow">${text}</div><p class="ask-title">${a.title}</p>${a.lines && a.lines.length ? html`<div class="list">${htmlList(a.lines)}</div>` : ''}<p class="sub-s" style="margin-top:12px"><strong>How this was worked out:</strong> ${a.how}</p>${a.more ? html`<a class="btn small" href="${a.more.href}" style="margin-top:6px">${a.more.label} →</a>` : ''}</section>`;
+      out = html`<section class="panel ask-answer"><div class="eyebrow">${text}</div><p class="ask-title">${a.title}</p>${a.lines && a.lines.length ? html`<div class="list">${htmlList(a.lines)}</div>` : ''}<p class="sub-s" style="margin-top:12px"><strong>How this was worked out:</strong> ${a.how}</p>${a.more ? html`<a class="btn small" href="${a.more.href}" style="margin-top:8px">${a.more.label} →</a>` : ''}</section>`;
     } catch (e) { out = html`<section class="panel"><p class="form-err">${(e as Error).message}</p></section>`; }
   }
-  paint(html`${head('Ask a question')}<form class="ask" data-onsubmit="event.preventDefault();App.ask(this.q.value)">${icon('spark')}<input type="text" id="askQ" name="q" value="${text}" placeholder="${t('Ask about your money, e.g. why did I spend more this month?')}" autocomplete="off" enterkeyhint="go"></form>${out}<div class="ask-examples">${htmlList(examples(L).map(x => html`<button type="button" class="chip" data-onclick="App.ask(this.textContent)">${x}</button>`))}</div>`);
+  paint(html`${head('Ask a question', 'Plain words in, an answer from your own data out')}<form class="ask" data-onsubmit="event.preventDefault();App.ask(this.q.value)">${icon('spark')}<input type="text" id="askQ" name="q" value="${text}" placeholder="${t('Ask about your money, e.g. why did I spend more this month?')}" autocomplete="off" enterkeyhint="go"></form>${out}<div class="ask-examples">${htmlList(examples(L).map(x => html`<button type="button" class="chip" data-onclick="App.ask(this.textContent)">${x}</button>`))}</div>`);
 };
 function ask(q: string) { const t = String(q || '').trim(); if (t) location.hash = '#/ask?q=' + encodeURIComponent(t); }
 

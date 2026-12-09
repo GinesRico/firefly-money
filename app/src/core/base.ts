@@ -55,6 +55,15 @@ export type Field = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
 export const pad = (n: number) => String(n).padStart(2, '0');
 export const isoDate = (d: Date) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
 export const todayIso = () => isoDate(new Date());
+// A YYYY-MM-DD day stamped with the current local time and no UTC offset (2026-12-04T14:35:07), so Firefly reads it in its own time zone and the day never shifts; transactions added the same day keep the order they were entered in instead of all landing on 00:00
+export const stampNow = (day: string) => {
+  const n = new Date();
+  return day + 'T' + pad(n.getHours()) + ':' + pad(n.getMinutes()) + ':' + pad(n.getSeconds());
+};
+// A YYYY-MM-DD string as a Date at midday, so a time-zone or daylight-saving shift never moves it to another day
+export const parseIso = (s: string) => new Date(s + 'T12:00:00');
+// 0 = Monday … 6 = Sunday, the app's week order
+export const weekdayOf = (d: Date) => (d.getDay() + 6) % 7;
 export type Period = { start: string, end: string, label: string, short: string, y?: number, m?: number, all?: boolean };
 /* A "month" can start on any day (Settings → Month starts on, e.g. payday). Month m then runs from that day of m
    to the day before it in m + 1, clamped to short months; the 1st gives calendar months. */
@@ -77,7 +86,7 @@ export function monthRange(y: number, m: number) {
   };
 }
 // The period the month selector shows: one month, or everything up to today when "All time" is picked.
-export const ALL_START = '1970-01-01';
+export const ALL_START = '1971-01-01';
 export const period = (): Period => S.all ? { start: ALL_START, end: todayIso(), label: 'all time', short: 'all time', all: true } : monthRange(S.y, S.m);
 // The month a page loads. Usually the one picked at the top; `at` asks for another month (the one before or after),
 // which the router loads ahead of time so stepping to it is instant. A view given `at` only fetches, it draws nothing.
@@ -102,12 +111,12 @@ let locCache: [string, string] | null = null;
 export function locale() {
   let raw: string | null = null;
   try { raw = localStorage.getItem(LOCALE_KEY); } catch (e) { /* storage blocked */ }
-  const es = langPref() === 'es', stamp = (raw ?? '') + '|' + es;
+  const lang = langPref(), stamp = (raw ?? '') + '|' + lang;
   if (locCache && locCache[0] === stamp) return locCache[1];
   let pick = '';
   try { pick = raw ? String(JSON.parse(raw) || '') : ''; } catch (e) { /* not JSON */ }
-  // With Spanish picked and no format chosen, dates and months follow Spanish too (es-US keeps $1,234.50 and month/day order)
-  const want = pick || (es ? (typeof navigator !== 'undefined' && /^es\b/i.test(navigator.language) ? navigator.language : 'es-US') : (typeof navigator !== 'undefined' && navigator.language) || 'en-US');
+  // With Spanish or German picked and no format chosen, dates and months follow that language too (es-US keeps $1,234.50 and month/day order)
+  const want = pick || (lang !== 'en' ? (typeof navigator !== 'undefined' && navigator.language.slice(0, 2).toLowerCase() === lang.slice(0, 2) ? navigator.language : lang === 'es' ? 'es-US' : lang === 'zh-CN' || lang === 'zh-TW' ? lang : 'de-DE') : (typeof navigator !== 'undefined' && navigator.language) || 'en-US');
   let ok = 'en-US';
   try { ok = Intl.NumberFormat.supportedLocalesOf([want])[0] || 'en-US'; } catch (e) { /* not a locale tag */ }
   locCache = [stamp, ok];
@@ -120,8 +129,13 @@ function fmtFor<T extends Intl.NumberFormat | Intl.DateTimeFormat>(key: string, 
   if (!f) { f = make(loc); FMT.set(k, f); }
   return f;
 }
-export const money = (n: number, dec = 2) => fmtFor('$' + S.currency + dec, loc => new Intl.NumberFormat(loc, { style: 'currency', currency: S.currency, minimumFractionDigits: dec, maximumFractionDigits: dec })).format(!n || Math.abs(n) < 0.5 * 10 ** -dec ? 0 : n);   // a sum that rounds to nothing prints $0.00, never -$0.00
+export const money = (n: number, dec = decimalsOf(S.currency)) => fmtFor('$' + S.currency + dec, loc => new Intl.NumberFormat(loc, { style: 'currency', currency: S.currency, minimumFractionDigits: dec, maximumFractionDigits: dec })).format(!n || Math.abs(n) < 0.5 * 10 ** -dec ? 0 : n);   // a sum that rounds to nothing prints $0.00, never -$0.00
 export const money0 = (n: number) => money(n, 0);
+// A short amount for chart axes and notes in the app's currency symbol: $950, $1.2k, $3.4m (millions get mDec decimals)
+export function shortMoney(v: number, mDec = 1) {
+  const c = money0(0).replace(/[\d.,\s]/g, '');
+  return v >= 1e6 ? c + +(v / 1e6).toFixed(mDec) + 'm' : v >= 1e3 ? c + +(v / 1e3).toFixed(1) + 'k' : c + Math.round(v);
+}
 // An amount in its own currency, with that currency's symbol and decimals: ₹1,25,000.00, ¥12,000. Currencies that
 // group digits the Indian way are written that way when the app's format is an English one.
 const LAKH = /^(INR|PKR|BDT|NPR)$/;

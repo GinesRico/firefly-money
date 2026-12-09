@@ -4,12 +4,18 @@ import { App, S, el, nowMonth } from './base';
 import { closeDrawer, toast, vt } from './dom';
 import { lists } from './lists';
 import { hashWith, route } from './router';
-import { applyCustom } from './themevars';
+import { applyCustom, currentTheme } from './themevars';
 import { THEMES, themeButtons, rememberAccent } from './themepick';
 import { blankSplit, collectTx, newTx, renderTxForm } from '../features/txform';
 
 /* ================= Login / boot ================= */
-function showApp() { S.lastRefresh = S.lastRefresh || Date.now(); el('login').hidden = true; el('app').hidden = false; el('fab').hidden = false; route(); if (App.syncPrefs) App.syncPrefs(); if (App.whatsNew) App.whatsNew(); if (App.startedInit) App.startedInit(); }
+function showApp() { S.lastRefresh = S.lastRefresh || Date.now(); el('login').hidden = true; el('app').hidden = false; el('fab').hidden = false; route(); if (App.syncPrefs) App.syncPrefs(); if (App.whatsNew) App.whatsNew(); if (App.startedInit) App.startedInit(); openAddShortcut(); }
+// The Home Screen shortcut "Add expense" opens /?add=1: straight to a blank new expense with the quick-add field focused
+function openAddShortcut() {
+  if (!/[?&]add=1\b/.test(location.search)) return;
+  history.replaceState(null, '', location.pathname + location.hash);
+  void lists().then(() => { newTx(); const q = el<HTMLInputElement>('nlq'); if (q) q.focus(); }).catch(() => {});
+}
 el('loginForm').onsubmit = async ev => {
   ev.preventDefault();
   const btn = (ev.target as HTMLElement).querySelector<HTMLButtonElement>('button[type=submit]')!;
@@ -19,7 +25,6 @@ el('loginForm').onsubmit = async ev => {
   finally { btn.disabled = false; }
 };
 export { THEMES, themeButtons };
-function currentTheme() { return document.documentElement.getAttribute('data-theme') || 'auto'; }
 // The theme picker on the Settings page (the focus goes back to the chosen theme after it's redrawn)
 function drawThemes() {
   document.querySelectorAll('.tpick').forEach(t => {

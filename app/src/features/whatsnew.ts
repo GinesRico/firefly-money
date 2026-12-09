@@ -26,6 +26,29 @@ const ICONS: Record<string, Html> = {
 };
 type Notes = { lead: string, items: [string, string, string][] };
 const NOTES: Record<string, Notes> = {
+  '2.8.1': { lead: 'Cleaner money amounts, a smarter spending map, and layout fixes on phones.', items: [
+    ['globe', 'Spending map', 'Pins group by place with real counts and cluster when zoomed out. The card stack has more breathing room.'],
+    ['sliders', 'Money formatting', 'Amounts use each currency\'s own decimals, so yen and other zero-decimal currencies no longer show .00.'],
+    ['glass', 'Phone polish', 'The What\'s new sheet, More search field, exchange rates footer and tab pills now sit correctly inside the phone frame.'],
+  ] },
+  '2.8.0': { lead: 'A simpler sidebar, a smoother Bills page, more flexible loans and piggy banks, and calmer motion.', items: [
+    ['list', 'Simpler sidebar', '21 items folded into 10 plus Settings, with related pages as tabs. Every icon has its own hover motion.'],
+    ['bento', 'One page head', 'The same title, subtitle and tab strip on every page, kept in place while pages load. On phones the title slims down as you scroll.'],
+    ['calendar', 'Bills by month', 'Bills lists what is due in the selected month, with Show all bills and Not due this month. Split payments link into one row, and bills can use their own currency.'],
+    ['split', 'Loans and piggy banks', 'A chosen loan strategy sends every freed payment to one loan. Piggy banks can span several accounts with an amount each.'],
+    ['pulse', 'Budget rings', 'Rings show the real percent past 100 with a second lap for the overshoot.'],
+    ['glass', 'Readable custom backgrounds', 'Text, cards and accents follow your background so every theme stays readable.'],
+    ['sliders', 'Calmer and faster', 'Folding the sidebar no longer redraws the Overview, the page resizes with the rail, and the Budgets icon hover is smooth.'],
+  ] },
+  '2.7.0': { lead: 'German, a Money scorecard and Habits, Activity in 3D, and a lot of polish.', items: [
+    ['globe', 'German translation', 'Pick Deutsch in Settings → Appearance → Language. English stays the default. Thanks to Psykosoldier for the translation.'],
+    ['pulse', 'Money scorecard and Habits', 'A personality card and six rating cards for how you handle money, plus Habits. Add them from Customize.'],
+    ['calendar', 'Activity in 3D', 'Tap the activity grid to open it in 3D in a slide-in drawer.'],
+    ['phone', 'Apple Pay logging', 'Better quick-add parsing and tags, and tag drill-down on category charts.'],
+    ['sliders', 'Even spacing', 'Every padding, margin and gap sits on one 4px scale, with fixes to the collapsed sidebar and Forecast spacing.'],
+    ['bento', 'Faster to load', 'Language catalogs load only when picked, and cards keep their height while charts draw.'],
+    ['split', 'Cross-currency transfers', 'The foreign currency picker now includes your main currency and defaults to the destination account’s currency. Thanks to a1803244gav-blip for the fix.'],
+  ] },
   '2.6.0': { lead: 'Spanish, any Net worth range, a cleaner look, and easier navigation and forms.', items: [
     ['globe', 'Spanish translation', 'Pick Spanish in Settings → Appearance → Language. English stays the default. Thanks to GinesRico for the original translation.'],
     ['sliders', 'Modes and accents', 'Themes are now a mode (Auto, Light, Dark or a glass look) plus an accent. The pastel and bold themes became accents under Light and Dark, and your saved theme carries over.'],

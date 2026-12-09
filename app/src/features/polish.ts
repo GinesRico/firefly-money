@@ -61,8 +61,10 @@ function countUp() {
     requestAnimationFrame(step);
   });
 }
+const charted = new WeakSet<Element>();       // a chart that stays on screen through a redraw is bound once
 function bindChart() {
   document.querySelectorAll<HTMLElement>('#view svg.flowchart').forEach(svg => {
+    if (charted.has(svg)) return; charted.add(svg);
     svg.addEventListener('mousemove', e => {
       const hit = (e.target as HTMLElement).closest && (e.target as HTMLElement).closest<HTMLElement>('[data-i]'); const tip = el('tip');
       if (!hit) { tip.hidden = true; return; }
@@ -88,7 +90,12 @@ function bindChart() {
 
 /* ---------- Hover tooltips for chart points ---------- */
 let touchAt = 0;   // a tap also sends a mousemove; the tap already placed the tip above the finger
-document.addEventListener('mousemove', e => {
+let moveRaf = 0, moveEv: MouseEvent | null = null;
+document.addEventListener('mousemove', e => {      // at most once a frame: reading the tip's size forces a layout
+  moveEv = e;
+  if (!moveRaf) moveRaf = requestAnimationFrame(() => { moveRaf = 0; if (moveEv) placeTip(moveEv); });
+}, { passive: true });
+function placeTip(e: MouseEvent) {
   if (Date.now() - touchAt < 800) return;
   const t = e.target && (e.target as HTMLElement).closest ? (e.target as HTMLElement).closest('[data-tip]') : null, tip = el('tip');
   if (!t) { if (tip.dataset.src === 'pt') { tip.hidden = true; tip.dataset.src = ''; } return; }
@@ -96,7 +103,7 @@ document.addEventListener('mousemove', e => {
   const w = tip.offsetWidth, hgt = tip.offsetHeight;
   tip.style.left = Math.min(innerWidth - w - 8, e.clientX + 14) + 'px';
   tip.style.top = (e.clientY + hgt + 20 > innerHeight ? e.clientY - hgt - 12 : e.clientY + 14) + 'px';
-});
+}
 document.addEventListener('scroll', () => { const tip = el('tip'); if (tip.dataset.src === 'pt') tip.hidden = true; }, true);
 // Ring charts: the slice under the pointer stands out, with its row in the list beside it; on a phone a tap on any chart point shows its tip above the finger
 let ringT: ReturnType<typeof setTimeout> | undefined;
@@ -201,9 +208,13 @@ export async function payeeFill(i: number, name: string) {
     const card = document.querySelector<HTMLElement>('#txForm .split[data-i="' + i + '"]'); if (!card) return;
     const set = (k: string, v: string) => { const inp = card.querySelector<HTMLInputElement | HTMLSelectElement>('[data-k="' + k + '"]'); if (inp && (!inp.value || (k === 'category' && inp.value === f.catPre)) && v) { inp.value = v; inp.classList.add('filled'); f.splits[i][k] = v; return true; } return false; };
     if (s) {
+      // The account this payee is usually paid from, while the one the form opened with is untouched
+      const usual = f.type === 'withdrawal' ? s.source_id : s.destination_id, sel = el<HTMLSelectElement>('f-main');
+      if (!f.id && f.type !== 'transfer' && f.defMain && sel && f.main === f.defMain && sel.value === f.defMain && usual && usual !== f.main && L.own.some(a => a.id === usual) && [...sel.options].some(o => o.value === usual)) { sel.value = usual; f.main = f.src = usual; }
       set('category', s.category);
       if (f.type === 'withdrawal') set('budget', s.budget_id);
       if (!card.querySelector<HTMLInputElement>('[data-k="description"]')!.value) set('description', s.description);
+      if (s.native && (!s.cur || s.cur === S.currency) && !s.unconv) set('amount', String(s.native));   // the usual amount for this payee; type over it to change
     }
     if (tagged && set('tags', tagged.tags.join(', '))) {
       const more = card.querySelector<HTMLDetailsElement>('.tx-more'); if (more) more.open = true;

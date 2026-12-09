@@ -53,7 +53,7 @@ describe('keyboard and screen reader basics', () => {
   it('a failed page shows the server message, not JavaScript error text, and is announced', () => {
     const r = src('core/router.ts');
     expect(r).toContain('role="alert"><strong>Couldn’t load this page.');
-    expect(r).toContain("'Something went wrong while showing this page.'");
+    expect(src('core/dom.ts')).toContain("'Something went wrong while showing this page.'");
     expect(r).not.toContain('${(e as Error).message}<br>');
   });
   it('the Menu sheet closes when the page changes (Back)', () => {
@@ -116,6 +116,6 @@ describe('review follow-ups 2', () => {
     expect(f).toContain('[.05, .275, .5, .725, .95]');
   });
   it('the sidebar leaves room for all its rows on a 800px-tall window', () => {
-    expect(c).toContain('--row: clamp(24px, calc((100vh - 275px) / 22), 36px)');
+    expect(c).toContain('--row: clamp(24px, calc((100vh - 375px) / 22), 36px)');
   });
 });
